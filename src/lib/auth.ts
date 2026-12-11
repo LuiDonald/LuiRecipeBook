@@ -70,8 +70,8 @@ export function useAuth(): AuthState {
   const session = currentSession;
   const email = session?.user?.email?.toLowerCase() ?? null;
   const isSignedIn = !!session;
-  // If no owner email is configured, any signed-in user counts as editor.
-  const isEditor = isSignedIn && (!OWNER_EMAIL || email === OWNER_EMAIL);
+  // Fail closed: with no owner email configured, nobody gets the edit UI.
+  const isEditor = isSignedIn && !!OWNER_EMAIL && email === OWNER_EMAIL;
 
   return { session, email, isSignedIn, isEditor, ready };
 }

@@ -9,7 +9,7 @@
 //
 // Secrets (shared with parse-recipe; Dashboard > Edge Functions > Secrets):
 //   OPENAI_API_KEY = sk-...
-//   OWNER_EMAIL    = donaldtlui@gmail.com   (optional but recommended)
+//   OWNER_EMAIL    = donaldtlui@gmail.com   (required)
 //   OPENAI_MODEL   = gpt-4o                 (optional; must be vision-capable)
 // Auto-injected by Supabase: SUPABASE_URL, SUPABASE_ANON_KEY
 //
@@ -104,9 +104,13 @@ Deno.serve(async (req: Request) => {
     error: userErr,
   } = await supabase.auth.getUser();
 
+  // Fail closed: without OWNER_EMAIL we can't tell who the owner is.
+  if (!ownerEmail) {
+    return json({ error: "Server not configured (OWNER_EMAIL not set)" }, 500);
+  }
   if (userErr || !user) return json({ error: "Not signed in" }, 401);
   const email = (user.email ?? "").toLowerCase();
-  if (ownerEmail && email !== ownerEmail) {
+  if (email !== ownerEmail) {
     return json({ error: "Not authorized" }, 403);
   }
 

@@ -361,6 +361,20 @@ async function deleteNote(recipeId: string, noteId: string): Promise<Response> {
 
 // ---- router ----
 
+/** Constant-time token check: hash both sides so length and content don't leak timing. */
+async function tokenMatches(given: string, expected: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(given)),
+    crypto.subtle.digest("SHA-256", enc.encode(expected)),
+  ]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
@@ -375,7 +389,7 @@ Deno.serve(async (req: Request) => {
   // Bearer auth.
   const authz = req.headers.get("Authorization") ?? "";
   const token = authz.startsWith("Bearer ") ? authz.slice(7).trim() : "";
-  if (!token || token !== AGENT_TOKEN) {
+  if (!token || !(await tokenMatches(token, AGENT_TOKEN))) {
     return json({ error: "Unauthorized" }, 401);
   }
 
