@@ -35,9 +35,11 @@ function seedFolders(): Folder[] {
 }
 
 class FolderStore {
-  private folders: Folder[] = seedFolders();
+  // Supabase mode starts empty rather than flashing the default folder list.
+  private folders: Folder[] = isSupabaseConfigured ? [] : seedFolders();
   private listeners = new Set<Listener>();
   private loaded = false;
+  private failed = false;
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -50,6 +52,12 @@ class FolderStore {
 
   get isLoaded(): boolean {
     return this.loaded;
+  }
+
+  /** Done trying: demo mode, loaded, or the fetch failed (the home screen
+   *  then falls back to folders derived from the recipes themselves). */
+  get isSettled(): boolean {
+    return !isSupabaseConfigured || this.loaded || this.failed;
   }
 
   /** All managed folder rows (active + soft-deleted). */
@@ -80,14 +88,21 @@ class FolderStore {
     if (!isSupabaseConfigured || !supabase) return; // demo mode
     if (this.loaded && !force) return;
 
-    const { data, error } = await supabase
-      .from("folders")
-      .select("name, icon, sort_order, deleted_at");
+    let result;
+    try {
+      result = await supabase.from("folders").select("name, icon, sort_order, deleted_at");
+    } catch (e: any) {
+      result = { data: null, error: { message: e?.message ?? "Network error" } };
+    }
+    const { data, error } = result;
 
     if (error) {
       console.warn("Failed to load folders:", error.message);
+      this.failed = true;
+      this.emit();
       return;
     }
+    this.failed = false;
 
     this.folders = (data ?? []).map((r: any) => ({
       name: r.name,
@@ -176,6 +191,8 @@ export const folderStore = new FolderStore();
 export function useFolders(): {
   folders: Folder[];
   managedNames: Set<string>;
+  /** False while the first Supabase fetch is still in flight. */
+  settled: boolean;
   reload: () => void;
 } {
   const [, setTick] = useState(0);
@@ -189,6 +206,7 @@ export function useFolders(): {
   return {
     folders: folderStore.getActive(),
     managedNames: folderStore.managedNames(),
+    settled: folderStore.isSettled,
     reload: () => folderStore.load(true),
   };
 }

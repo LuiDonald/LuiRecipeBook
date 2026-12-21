@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RecipeCard } from "../../src/components/RecipeCard";
+import { LoadState } from "../../src/components/LoadState";
 import { useRecipes, recipeStore } from "../../src/data/recipeStore";
 import { useFolders, folderStore } from "../../src/data/folders";
 import { useAuth } from "../../src/lib/auth";
@@ -18,7 +19,7 @@ export default function CategoryScreen() {
   const { columns, cardWidth, containerWidth, gap, padding } = useGrid();
 
   // Re-render when recipes/folders change.
-  useRecipes();
+  const { ready, error: loadError, reload } = useRecipes();
   useFolders();
   // Sort alphabetically by title so recipes are easy to scan in a folder.
   const recipes = useMemo(
@@ -52,28 +53,32 @@ export default function CategoryScreen() {
         }}
       />
 
-      <FlatList
-        // key forces a fresh list when the column count changes (e.g. resize).
-        key={columns}
-        data={recipes}
-        keyExtractor={(item) => item.id}
-        numColumns={columns}
-        columnWrapperStyle={columns > 1 ? { gap } : undefined}
-        style={{ alignSelf: "center", width: containerWidth }}
-        contentContainerStyle={{ padding, paddingBottom: 120, gap }}
-        renderItem={({ item }) => (
-          <RecipeCard
-            recipe={item}
-            width={cardWidth}
-            onPress={() => router.push(`/recipe/${item.id}`)}
-          />
-        )}
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            No recipes in {category} yet. Tap ＋ to add one.
-          </Text>
-        }
-      />
+      {!ready ? (
+        <LoadState error={loadError} onRetry={reload} />
+      ) : (
+        <FlatList
+          // key forces a fresh list when the column count changes (e.g. resize).
+          key={columns}
+          data={recipes}
+          keyExtractor={(item) => item.id}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap } : undefined}
+          style={{ alignSelf: "center", width: containerWidth }}
+          contentContainerStyle={{ padding, paddingBottom: 120, gap }}
+          renderItem={({ item }) => (
+            <RecipeCard
+              recipe={item}
+              width={cardWidth}
+              onPress={() => router.push(`/recipe/${item.id}`)}
+            />
+          )}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              No recipes in {category} yet. Tap ＋ to add one.
+            </Text>
+          }
+        />
+      )}
 
       {isEditor && (
         <Pressable

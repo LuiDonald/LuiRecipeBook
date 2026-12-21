@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { LoadState } from "../../src/components/LoadState";
 import { useRecipe, recipeStore } from "../../src/data/recipeStore";
 import { useRecipeNotes, addNote, deleteNote } from "../../src/data/recipeNotes";
 import { useShoppingList, shoppingList } from "../../src/data/shoppingList";
@@ -44,7 +45,7 @@ export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { wide } = useLayout();
-  const { recipe, loading } = useRecipe(id);
+  const { recipe, loading, error: loadError, reload } = useRecipe(id);
   const { isEditor, email } = useAuth();
   const { notes, loading: notesLoading, refresh: refreshNotes } =
     useRecipeNotes(id);
@@ -60,6 +61,10 @@ export default function RecipeDetailScreen() {
   const favorite = recipe ? kitchen.isFavorite(recipe.id) : false;
   const cookedDays = recipe ? kitchen.cookedDays(recipe.id) : [];
   const cookedToday = recipe ? kitchen.cookedToday(recipe.id) : false;
+
+  if (!recipe && loadError) {
+    return <LoadState error={loadError} onRetry={reload} />;
+  }
 
   if (!recipe) {
     return (

@@ -7,6 +7,7 @@ import {
   deactivateKeepAwake,
   isAvailableAsync,
 } from "expo-keep-awake";
+import { LoadState } from "../../src/components/LoadState";
 import { useRecipe } from "../../src/data/recipeStore";
 import { scaleLine } from "../../src/lib/quantity";
 import { kitchenLog } from "../../src/data/kitchenLog";
@@ -42,7 +43,7 @@ export default function CookScreen() {
   const insets = useSafeAreaInsets();
   // Landscape tablet / laptop: ingredients stay on screen beside the step.
   const { wide } = useLayout();
-  const { recipe } = useRecipe(id);
+  const { recipe, loading, error: loadError, reload } = useRecipe(id);
   const [step, setStep] = useState(0);
   const [showIngredients, setShowIngredients] = useState(false);
   useCookKeepAwake();
@@ -70,8 +71,19 @@ export default function CookScreen() {
 
   if (!recipe) {
     return (
-      <View style={[styles.screen, styles.center, { paddingTop: insets.top }]}>
-        <Text style={styles.muted}>Loading recipe…</Text>
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        {loading ? (
+          <LoadState />
+        ) : loadError ? (
+          <LoadState error={loadError} onRetry={reload} />
+        ) : (
+          <View style={[styles.screen, styles.center]}>
+            <Text style={styles.muted}>Recipe not found.</Text>
+            <Pressable onPress={close} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.toggle}>‹ Back</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     );
   }

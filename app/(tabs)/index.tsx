@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LoadState } from "../../src/components/LoadState";
 import { useRecipes, recipeStore } from "../../src/data/recipeStore";
 import { useFolders, folderStore } from "../../src/data/folders";
 import { iconForCategory } from "../../src/data/categories";
@@ -40,8 +41,13 @@ export default function HomeScreen() {
       : undefined;
   const cellStyle = cellWidth ? { width: cellWidth } : undefined;
   const widthStyle = { maxWidth };
-  const { recipes } = useRecipes();
-  const { folders: activeFolders, managedNames } = useFolders();
+  const { recipes, ready, error: loadError, reload } = useRecipes();
+  const {
+    folders: activeFolders,
+    managedNames,
+    settled: foldersSettled,
+    reload: reloadFolders,
+  } = useFolders();
   const { isEditor } = useAuth();
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
@@ -150,7 +156,17 @@ export default function HomeScreen() {
         />
       </View>
 
-      {searching ? (
+      {!ready || !foldersSettled ? (
+        // First load from Supabase: spinner (or Retry) instead of an empty
+        // or placeholder folder list.
+        <LoadState
+          error={loadError}
+          onRetry={() => {
+            reload();
+            reloadFolders();
+          }}
+        />
+      ) : searching ? (
         <FlatList
           key={`search-${columns}`}
           data={searchResults}
