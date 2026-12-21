@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 import { Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FullscreenButton } from "../../src/components/FullscreenButton";
 import { useAuth } from "../../src/lib/auth";
 import { colors } from "../../src/lib/theme";
 
@@ -22,6 +23,8 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
         headerTitleStyle: { fontWeight: "700" },
+        // Web only: hides the browser's address bar on a kitchen tablet.
+        headerRight: () => <FullscreenButton />,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
         // Reserve room for the iPhone home indicator so labels aren't clipped.
