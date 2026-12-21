@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -19,6 +19,25 @@ import { confirmDialog } from "../../src/lib/dialogs";
 import { totalAmount } from "../../src/lib/quantity";
 import { storeSection, SECTION_ORDER } from "../../src/lib/storeSection";
 import { colors, maxContentWidth, radius, spacing } from "../../src/lib/theme";
+import { useLayout } from "../../src/lib/useLayout";
+
+/** Split cards into two columns of similar height, keeping their order. */
+function splitColumns(cards: { weight: number; node: ReactNode }[]): ReactNode[][] {
+  const total = cards.reduce((n, c) => n + c.weight, 0);
+  const left: ReactNode[] = [];
+  const right: ReactNode[] = [];
+  let acc = 0;
+  for (const c of cards) {
+    // Fill the left column until it holds about half of the rows.
+    if (acc + c.weight / 2 <= total / 2) {
+      left.push(c.node);
+      acc += c.weight;
+    } else {
+      right.push(c.node);
+    }
+  }
+  return [left, right];
+}
 
 function capitalize(s: string): string {
   return s.length ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -26,6 +45,8 @@ function capitalize(s: string): string {
 
 export default function ShoppingScreen() {
   const { recipes } = useRecipes();
+  const { wide, maxWidth } = useLayout();
+  const widthStyle = { maxWidth };
   useShoppingList(); // subscribe for re-renders
   const [picking, setPicking] = useState(false);
   const [view, setView] = useState<"combined" | "byRecipe">("combined");
@@ -86,6 +107,98 @@ export default function ShoppingScreen() {
     return list;
   }, [recipes, query]);
 
+
+  // One card per store section (combined) or per recipe, with a rough height
+  // (number of rows) so the wide layout can balance its two columns.
+  const cards: { weight: number; node: ReactNode }[] =
+    view === "combined"
+      ? // One card per store section, in walking order.
+        SECTION_ORDER.flatMap((section) => {
+          const inSection = groups.filter((g) => g.section === section);
+          if (inSection.length === 0) return [];
+          const sectionDone = inSection.filter((g) =>
+            g.entries.every((e) => shoppingList.isChecked(e.key))
+          ).length;
+          return [{ weight: inSection.length + 1, node: (
+            <View key={section} style={styles.group}>
+              <View style={styles.sectionHead}>
+                <Text style={styles.groupTitle}>{section}</Text>
+                <Text style={styles.sectionCount}>
+                  {sectionDone}/{inSection.length}
+                </Text>
+              </View>
+              {inSection.map((g) => {
+                const keys = g.entries.map((e) => e.key);
+                const done = keys.every((k) => shoppingList.isChecked(k));
+                const showSub =
+                  g.entries.length > 1 ||
+                  g.entries[0].text.trim().toLowerCase() !== g.label.toLowerCase();
+                return (
+                  <Pressable
+                    key={g.key}
+                    style={styles.itemRow}
+                    onPress={() => shoppingList.setItems(keys, !done)}
+                  >
+                    <View style={[styles.checkbox, done && styles.checkboxOn]}>
+                      {done ? <Text style={styles.checkmark}>✓</Text> : null}
+                    </View>
+                    <View style={styles.itemBody}>
+                      <View style={styles.itemHead}>
+                        <Text style={[styles.itemText, done && styles.itemDone]}>
+                          {g.label}
+                        </Text>
+                        {g.total ? (
+                          <Text style={[styles.itemTotal, done && styles.itemDone]}>
+                            {g.total}
+                          </Text>
+                        ) : g.entries.length > 1 ? (
+                          <Text style={[styles.itemTotal, done && styles.itemDone]}>
+                            ×{g.entries.length}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {showSub ? (
+                        <Text style={styles.itemSub}>
+                          {g.entries.map((e) => e.text).join("   +   ")}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) }];
+        })
+      : selectedRecipes.map((r) => ({ weight: Math.max(r.ingredients.length, 1) + 1, node: (
+          <View key={r.id} style={styles.group}>
+            <Text style={styles.groupTitle} numberOfLines={1}>
+              {r.title}
+            </Text>
+            {r.ingredients.length === 0 ? (
+              <Text style={styles.noItems}>No ingredients listed.</Text>
+            ) : (
+              r.ingredients.map((item, i) => {
+                const key = itemKey(r.id, i);
+                const done = shoppingList.isChecked(key);
+                return (
+                  <Pressable
+                    key={key}
+                    style={styles.itemRow}
+                    onPress={() => shoppingList.toggleItem(key)}
+                  >
+                    <View style={[styles.checkbox, done && styles.checkboxOn]}>
+                      {done ? <Text style={styles.checkmark}>✓</Text> : null}
+                    </View>
+                    <Text style={[styles.itemText, done && styles.itemDone]}>
+                      {item}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        ) }));
+
   const onClearAll = async () => {
     const ok = await confirmDialog("Clear list", "Remove all recipes from your shopping list?", {
       confirmText: "Clear",
@@ -98,7 +211,7 @@ export default function ShoppingScreen() {
     <View style={styles.container}>
       {picking ? (
         <>
-          <View style={styles.topBar}>
+          <View style={[styles.topBar, widthStyle]}>
             <TextInput
               style={[styles.search, { flex: 1 }]}
               placeholder="Search recipes to add…"
@@ -111,7 +224,7 @@ export default function ShoppingScreen() {
             </Pressable>
           </View>
           <ScrollView
-            style={styles.centeredList}
+            style={[styles.centeredList, widthStyle]}
             contentContainerStyle={styles.list}
           >
             {pickerResults.length === 0 ? (
@@ -156,7 +269,7 @@ export default function ShoppingScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView style={styles.centeredList} contentContainerStyle={styles.list}>
+        <ScrollView style={[styles.centeredList, widthStyle]} contentContainerStyle={styles.list}>
           <Pressable style={styles.addMoreBtn} onPress={() => setPicking(true)}>
             <Text style={styles.addMoreText}>＋ Add recipes</Text>
           </Pressable>
@@ -203,94 +316,17 @@ export default function ShoppingScreen() {
             ))}
           </View>
 
-          {view === "combined" ? (
-            // One card per store section, in walking order.
-            SECTION_ORDER.map((section) => {
-              const inSection = groups.filter((g) => g.section === section);
-              if (inSection.length === 0) return null;
-              const sectionDone = inSection.filter((g) =>
-                g.entries.every((e) => shoppingList.isChecked(e.key))
-              ).length;
-              return (
-                <View key={section} style={styles.group}>
-                  <View style={styles.sectionHead}>
-                    <Text style={styles.groupTitle}>{section}</Text>
-                    <Text style={styles.sectionCount}>
-                      {sectionDone}/{inSection.length}
-                    </Text>
-                  </View>
-                  {inSection.map((g) => {
-                    const keys = g.entries.map((e) => e.key);
-                    const done = keys.every((k) => shoppingList.isChecked(k));
-                    const showSub =
-                      g.entries.length > 1 ||
-                      g.entries[0].text.trim().toLowerCase() !== g.label.toLowerCase();
-                    return (
-                      <Pressable
-                        key={g.key}
-                        style={styles.itemRow}
-                        onPress={() => shoppingList.setItems(keys, !done)}
-                      >
-                        <View style={[styles.checkbox, done && styles.checkboxOn]}>
-                          {done ? <Text style={styles.checkmark}>✓</Text> : null}
-                        </View>
-                        <View style={styles.itemBody}>
-                          <View style={styles.itemHead}>
-                            <Text style={[styles.itemText, done && styles.itemDone]}>
-                              {g.label}
-                            </Text>
-                            {g.total ? (
-                              <Text style={[styles.itemTotal, done && styles.itemDone]}>
-                                {g.total}
-                              </Text>
-                            ) : g.entries.length > 1 ? (
-                              <Text style={[styles.itemTotal, done && styles.itemDone]}>
-                                ×{g.entries.length}
-                              </Text>
-                            ) : null}
-                          </View>
-                          {showSub ? (
-                            <Text style={styles.itemSub}>
-                              {g.entries.map((e) => e.text).join("   +   ")}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+          {wide ? (
+            // Two balanced columns of cards on a landscape tablet / laptop.
+            <View style={styles.columns}>
+              {splitColumns(cards).map((col, i) => (
+                <View key={i} style={styles.column}>
+                  {col}
                 </View>
-              );
-            })
+              ))}
+            </View>
           ) : (
-            selectedRecipes.map((r) => (
-              <View key={r.id} style={styles.group}>
-                <Text style={styles.groupTitle} numberOfLines={1}>
-                  {r.title}
-                </Text>
-                {r.ingredients.length === 0 ? (
-                  <Text style={styles.noItems}>No ingredients listed.</Text>
-                ) : (
-                  r.ingredients.map((item, i) => {
-                    const key = itemKey(r.id, i);
-                    const done = shoppingList.isChecked(key);
-                    return (
-                      <Pressable
-                        key={key}
-                        style={styles.itemRow}
-                        onPress={() => shoppingList.toggleItem(key)}
-                      >
-                        <View style={[styles.checkbox, done && styles.checkboxOn]}>
-                          {done ? <Text style={styles.checkmark}>✓</Text> : null}
-                        </View>
-                        <Text style={[styles.itemText, done && styles.itemDone]}>
-                          {item}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                )}
-              </View>
-            ))
+            cards.map((c) => c.node)
           )}
         </ScrollView>
       )}
@@ -335,6 +371,8 @@ const styles = StyleSheet.create({
   },
   centeredList: { width: "100%", maxWidth: maxContentWidth, alignSelf: "center" },
   list: { padding: spacing.lg, paddingBottom: 120 },
+  columns: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start" },
+  column: { flex: 1, minWidth: 0 },
   empty: { textAlign: "center", color: colors.textMuted, marginTop: spacing.xl },
   emptyBig: { fontSize: 18, fontWeight: "700", color: colors.text },
   emptySub: { color: colors.textMuted, textAlign: "center" },

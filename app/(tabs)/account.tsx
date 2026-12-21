@@ -5,12 +5,14 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { useAuth, sendMagicLink, signOut } from "../../src/lib/auth";
 import { colors, maxContentWidth, radius, spacing } from "../../src/lib/theme";
+import { useKeepAwakeSupported, useKitchenDisplay } from "../../src/data/kitchenDisplay";
 
 export default function AccountScreen() {
   const { isSignedIn, isEditor, email } = useAuth();
@@ -18,6 +20,8 @@ export default function AccountScreen() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const display = useKitchenDisplay();
+  const keepAwakeSupported = useKeepAwakeSupported();
 
   const onSend = async () => {
     const addr = value.trim();
@@ -110,6 +114,33 @@ export default function AccountScreen() {
             </Pressable>
           </>
         )}
+
+        <View style={styles.settingCard}>
+          <Text style={styles.settingHeading}>Kitchen display</Text>
+          <View style={styles.settingRow}>
+            <View style={styles.settingBody}>
+              <Text style={styles.settingTitle}>Keep screen on</Text>
+              <Text style={styles.settingSub}>
+                For a tablet on a stand: the screen stays on while the app is
+                open. Only affects this device.
+              </Text>
+            </View>
+            <Switch
+              value={display.keepAwake}
+              onValueChange={display.setKeepAwake}
+              disabled={keepAwakeSupported === false}
+              trackColor={{ true: colors.primary, false: colors.border }}
+              thumbColor="#fff"
+              accessibilityLabel="Keep screen on"
+            />
+          </View>
+          {keepAwakeSupported === false ? (
+            <Text style={styles.settingWarn}>
+              This browser can't keep the screen on. Set the tablet's screen
+              timeout to "never" in its settings instead.
+            </Text>
+          ) : null}
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -138,6 +169,27 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   error: { color: colors.danger, fontSize: 13 },
+  settingCard: {
+    marginTop: spacing.xl * 2,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  settingHeading: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  settingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  settingBody: { flex: 1, gap: 2 },
+  settingTitle: { fontSize: 16, fontWeight: "600", color: colors.text },
+  settingSub: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
+  settingWarn: { fontSize: 13, color: colors.danger, lineHeight: 18 },
   primaryBtn: {
     marginTop: spacing.md,
     backgroundColor: colors.primary,

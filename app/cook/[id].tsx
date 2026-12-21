@@ -10,7 +10,8 @@ import {
 import { useRecipe } from "../../src/data/recipeStore";
 import { scaleLine } from "../../src/lib/quantity";
 import { kitchenLog } from "../../src/data/kitchenLog";
-import { colors, maxContentWidth, radius, spacing } from "../../src/lib/theme";
+import { colors, maxContentWidth, radius, spacing, wideMaxContentWidth } from "../../src/lib/theme";
+import { useLayout } from "../../src/lib/useLayout";
 
 const KEEP_AWAKE_TAG = "cook-mode";
 
@@ -39,6 +40,8 @@ export default function CookScreen() {
   const scale = Number(scaleParam) > 0 ? Number(scaleParam) : 1;
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Landscape tablet / laptop: ingredients stay on screen beside the step.
+  const { wide } = useLayout();
   const { recipe } = useRecipe(id);
   const [step, setStep] = useState(0);
   const [showIngredients, setShowIngredients] = useState(false);
@@ -77,7 +80,7 @@ export default function CookScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      <View style={styles.column}>
+      <View style={[styles.column, wide && styles.columnWide]}>
         <View style={styles.topBar}>
           <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel="Exit cook mode">
             <Text style={styles.close}>✕ Exit</Text>
@@ -85,16 +88,21 @@ export default function CookScreen() {
           <Text style={styles.title} numberOfLines={1}>
             {recipe.title}
           </Text>
-          <Pressable
-            onPress={() => setShowIngredients((v) => !v)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showIngredients }}
-          >
-            <Text style={styles.toggle}>
-              {showIngredients ? "Hide ingredients" : "Ingredients"}
-            </Text>
-          </Pressable>
+          {wide ? (
+            // Keeps the title centred; ingredients are always shown when wide.
+            <Text style={[styles.close, styles.navHidden]}>✕ Exit</Text>
+          ) : (
+            <Pressable
+              onPress={() => setShowIngredients((v) => !v)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showIngredients }}
+            >
+              <Text style={styles.toggle}>
+                {showIngredients ? "Hide ingredients" : "Ingredients"}
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {steps.length > 0 ? (
@@ -103,34 +111,40 @@ export default function CookScreen() {
           </View>
         ) : null}
 
-        {showIngredients ? (
-          <ScrollView style={styles.ingredients} contentContainerStyle={{ gap: 6 }}>
-            {scaleText ? <Text style={styles.scaleNote}>Amounts at {scaleText}</Text> : null}
-            {recipe.ingredients.map((item, i) => (
-              <Text key={i} style={styles.ingredientText}>
-                • {scaleLine(item, scale)}
-              </Text>
-            ))}
-          </ScrollView>
-        ) : null}
-
-        <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-          {steps.length === 0 ? (
-            <Text style={styles.muted}>This recipe has no steps yet.</Text>
-          ) : (
-            <>
-              <Text style={styles.stepLabel}>
-                Step {step + 1} of {steps.length}
-              </Text>
-              <Text style={styles.stepText}>{steps[step]}</Text>
-              {scaleText ? (
-                <Text style={styles.scaleNote}>
-                  Ingredients are at {scaleText}. Amounts written in the steps aren't scaled.
+        <View style={[styles.main, wide && styles.mainWide]}>
+          {wide || showIngredients ? (
+            <ScrollView
+              style={[styles.ingredients, wide && styles.ingredientsWide]}
+              contentContainerStyle={{ gap: wide ? 10 : 6 }}
+            >
+              {wide ? <Text style={styles.stepLabel}>Ingredients</Text> : null}
+              {scaleText ? <Text style={styles.scaleNote}>Amounts at {scaleText}</Text> : null}
+              {recipe.ingredients.map((item, i) => (
+                <Text key={i} style={[styles.ingredientText, wide && styles.ingredientTextWide]}>
+                  • {scaleLine(item, scale)}
                 </Text>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
+              ))}
+            </ScrollView>
+          ) : null}
+
+          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+            {steps.length === 0 ? (
+              <Text style={styles.muted}>This recipe has no steps yet.</Text>
+            ) : (
+              <>
+                <Text style={styles.stepLabel}>
+                  Step {step + 1} of {steps.length}
+                </Text>
+                <Text style={[styles.stepText, wide && styles.stepTextWide]}>{steps[step]}</Text>
+                {scaleText ? (
+                  <Text style={styles.scaleNote}>
+                    Ingredients are at {scaleText}. Amounts written in the steps aren't scaled.
+                  </Text>
+                ) : null}
+              </>
+            )}
+          </ScrollView>
+        </View>
 
         <View style={styles.nav}>
           <Pressable
@@ -175,6 +189,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { alignItems: "center", justifyContent: "center" },
   column: { flex: 1, width: "100%", maxWidth: maxContentWidth, alignSelf: "center" },
+  columnWide: { maxWidth: wideMaxContentWidth },
+  main: { flex: 1 },
+  mainWide: { flexDirection: "row" },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -204,6 +221,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   ingredientText: { fontSize: 16, color: colors.text, lineHeight: 22 },
+  // Fixed side panel; fills the height instead of the phone's 220px cap.
+  ingredientsWide: {
+    width: "36%",
+    flexGrow: 0,
+    flexShrink: 0,
+    maxHeight: "100%",
+    marginRight: 0,
+    marginBottom: spacing.lg,
+    padding: spacing.lg,
+  },
+  ingredientTextWide: { fontSize: 20, lineHeight: 28 },
   body: { flex: 1 },
   bodyContent: { padding: spacing.xl, gap: spacing.lg, flexGrow: 1, justifyContent: "center" },
   stepLabel: {
@@ -214,6 +242,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   stepText: { fontSize: 26, lineHeight: 38, color: colors.text, fontWeight: "500" },
+  stepTextWide: { fontSize: 34, lineHeight: 48 },
   scaleNote: { fontSize: 13, color: colors.textMuted },
   muted: { color: colors.textMuted, fontSize: 16 },
   nav: { flexDirection: "row", gap: spacing.md, padding: spacing.lg },

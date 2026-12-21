@@ -26,3 +26,10 @@ export const radius = {
 /** Max width of the main content column, so the app stays readable on wide
  *  desktop browsers instead of stretching edge-to-edge. */
 export const maxContentWidth = 640;
+
+/** Screens at least this wide (in landscape) switch to side-by-side layouts,
+ *  e.g. a tablet on a kitchen stand or a laptop browser. */
+export const wideBreakpoint = 860;
+
+/** Max content width for those side-by-side layouts. */
+export const wideMaxContentWidth = 1280;
