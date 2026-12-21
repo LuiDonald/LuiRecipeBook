@@ -210,7 +210,9 @@ npm run web      # web only
 3. If the home-screen icon still opens with the address bar (Chrome made a
    shortcut, not an app, e.g. on tablets without up-to-date Google Play
    services), tap **⛶ Full screen** at the top right of the app. It hides the
-   address bar and system bars until you exit or reload.
+   address bar and system bars. It's remembered on that tablet: if the
+   screen turns off, you press Back, or the page reloads, your first tap
+   anywhere brings full screen back. Tap **Exit full screen** to stop.
 4. In the **Account** tab, turn on **Keep screen on**. If the browser can't keep
    the screen on, set the tablet's screen timeout to "never" instead.
 
