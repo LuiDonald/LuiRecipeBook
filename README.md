@@ -207,7 +207,11 @@ npm run web      # web only
    Screen** (Safari's Share menu, or Chrome's ⋮ menu → **Install app** /
    **Add to Home screen**). It then opens full screen, without the address bar.
 2. Turn the tablet sideways; the side-by-side layouts switch on at 860px wide.
-3. In the **Account** tab, turn on **Keep screen on**. If the browser can't keep
+3. If the home-screen icon still opens with the address bar (Chrome made a
+   shortcut, not an app, e.g. on tablets without up-to-date Google Play
+   services), tap **⛶ Full screen** at the top right of the app. It hides the
+   address bar and system bars until you exit or reload.
+4. In the **Account** tab, turn on **Keep screen on**. If the browser can't keep
    the screen on, set the tablet's screen timeout to "never" instead.
 
 ## Auth model
