@@ -15,6 +15,7 @@ import {
   ingredientKey,
 } from "../../src/data/shoppingList";
 import { Recipe } from "../../src/types/recipe";
+import { LoadState } from "../../src/components/LoadState";
 import { confirmDialog } from "../../src/lib/dialogs";
 import { totalAmount } from "../../src/lib/quantity";
 import { storeSection, SECTION_ORDER } from "../../src/lib/storeSection";
@@ -44,7 +45,7 @@ function capitalize(s: string): string {
 }
 
 export default function ShoppingScreen() {
-  const { recipes } = useRecipes();
+  const { recipes, ready, error: loadError, reload } = useRecipes();
   const { wide, maxWidth } = useLayout();
   const widthStyle = { maxWidth };
   useShoppingList(); // subscribe for re-renders
@@ -209,7 +210,10 @@ export default function ShoppingScreen() {
 
   return (
     <View style={styles.container}>
-      {picking ? (
+      {!ready ? (
+        // Otherwise the list briefly looks empty until recipes arrive.
+        <LoadState error={loadError} onRetry={reload} />
+      ) : picking ? (
         <>
           <View style={[styles.topBar, widthStyle]}>
             <TextInput

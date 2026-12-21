@@ -21,9 +21,14 @@ import { MOCK_RECIPES } from "./mockRecipes";
 type Listener = () => void;
 
 class RecipeStore {
-  private recipes: Recipe[] = MOCK_RECIPES.map((r) => ({ ...r }));
+  // Supabase mode starts empty (screens show a loading state) instead of
+  // flashing the demo recipes until the real ones arrive.
+  private recipes: Recipe[] = isSupabaseConfigured
+    ? []
+    : MOCK_RECIPES.map((r) => ({ ...r }));
   private listeners = new Set<Listener>();
   private loaded = false;
+  private error: string | null = null;
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -48,6 +53,16 @@ class RecipeStore {
     return this.loaded;
   }
 
+  /** Recipes are ready to show: demo mode, or the Supabase fetch finished. */
+  get isReady(): boolean {
+    return !isSupabaseConfigured || this.loaded;
+  }
+
+  /** Why the last Supabase fetch failed, if it did (cleared on success). */
+  get loadError(): string | null {
+    return this.error;
+  }
+
   /** Published recipes belonging to a given category (folder). */
   getByCategory(category: string): Recipe[] {
     return this.getAll().filter((r) => r.category === category);
@@ -68,19 +83,28 @@ class RecipeStore {
     if (!isSupabaseConfigured || !supabase) return; // mock mode: nothing to load
     if (this.loaded && !force) return;
 
-    const { data, error } = await supabase
-      .from("recipes")
-      .select("*")
-      .is("deleted_at", null) // hide soft-deleted recipes
-      .order("updated_at", { ascending: false });
+    let result;
+    try {
+      result = await supabase
+        .from("recipes")
+        .select("*")
+        .is("deleted_at", null) // hide soft-deleted recipes
+        .order("updated_at", { ascending: false });
+    } catch (e: any) {
+      result = { data: null, error: { message: e?.message ?? "Network error" } };
+    }
+    const { data, error } = result;
 
     if (error) {
       console.warn("Failed to load recipes from Supabase:", error.message);
+      this.error = error.message;
+      this.emit();
       return;
     }
 
     this.recipes = (data ?? []).map(fromRow);
     this.loaded = true;
+    this.error = null;
     this.emit();
   }
 
@@ -239,7 +263,13 @@ function toRow(draft: RecipeDraft) {
 
 // ---- React hooks ----
 
-export function useRecipes(): { recipes: Recipe[]; reload: () => void } {
+export function useRecipes(): {
+  recipes: Recipe[];
+  /** False while the first Supabase fetch is still in flight. */
+  ready: boolean;
+  error: string | null;
+  reload: () => void;
+} {
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -250,6 +280,8 @@ export function useRecipes(): { recipes: Recipe[]; reload: () => void } {
 
   return {
     recipes: recipeStore.getAll(),
+    ready: recipeStore.isReady,
+    error: recipeStore.loadError,
     reload: () => recipeStore.load(true),
   };
 }
@@ -257,6 +289,8 @@ export function useRecipes(): { recipes: Recipe[]; reload: () => void } {
 export function useRecipe(id: string | undefined): {
   recipe: Recipe | undefined;
   loading: boolean;
+  error: string | null;
+  reload: () => void;
 } {
   const [, setTick] = useState(0);
 
@@ -269,7 +303,8 @@ export function useRecipe(id: string | undefined): {
   }, []);
 
   const recipe = id ? recipeStore.getById(id) : undefined;
-  // In Supabase mode, we're "loading" until the first fetch completes.
-  const loading = isSupabaseConfigured && !recipeStore.isLoaded;
-  return { recipe, loading };
+  // In Supabase mode, we're "loading" until the first fetch completes (or fails).
+  const error = recipeStore.loadError;
+  const loading = !recipeStore.isReady && !error;
+  return { recipe, loading, error, reload: () => recipeStore.load(true) };
 }
