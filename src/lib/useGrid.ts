@@ -1,18 +1,19 @@
-import { useWindowDimensions } from "react-native";
-import { maxContentWidth, spacing } from "./theme";
+import { spacing } from "./theme";
+import { useLayout } from "./useLayout";
 
 /**
  * Computes a responsive grid layout that keeps recipe cards a friendly,
  * consistent size regardless of screen width:
  *  - narrow phones -> 2 columns
- *  - wide desktop browsers -> more columns (content capped at maxContentWidth)
+ *  - landscape tablets / desktop browsers -> more columns (content capped at
+ *    the layout's max width)
  */
 export function useGrid(targetCardWidth = 200) {
-  const { width } = useWindowDimensions();
+  const { width, maxWidth } = useLayout();
   const gap = spacing.lg;
   const padding = spacing.lg;
 
-  const containerWidth = Math.min(width, maxContentWidth);
+  const containerWidth = Math.min(width, maxWidth);
   const available = containerWidth - padding * 2;
 
   const columns = Math.max(

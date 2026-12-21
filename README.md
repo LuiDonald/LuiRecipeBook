@@ -48,6 +48,12 @@ recipes (passwordless magic-link login).
 - 🤖 **Recipe agent API** — a token-protected HTTP API so an AI assistant can
   search, refine, and add recipes (new ones land in a review queue for the
   owner to approve). Ingredients must be sent as plain-text lines.
+- 📲 **Kitchen tablet mode** — on a landscape tablet (or laptop) the app uses
+  the extra width: ingredients sit beside the steps on a recipe, cook mode
+  keeps the ingredients on screen next to a large current step, folders show
+  as a grid, and the shopping list splits into two columns. Portrait screens
+  keep the single-column phone layout. **Account → Keep screen on** stops the
+  tablet from sleeping while the app is open (saved per device).
 - 📱 **One codebase** for native and web via `expo-router`.
 
 ## Ingredient style
@@ -194,6 +200,15 @@ The optional recipe agent API has its own setup notes at the top of
 npm start        # dev server (press w for web, i for iOS, a for Android)
 npm run web      # web only
 ```
+
+## Using it on a kitchen tablet
+
+1. Open the live web app on the tablet's browser and use **Add to Home
+   Screen** (Safari's Share menu, or Chrome's ⋮ menu → **Install app** /
+   **Add to Home screen**). It then opens full screen, without the address bar.
+2. Turn the tablet sideways; the side-by-side layouts switch on at 860px wide.
+3. In the **Account** tab, turn on **Keep screen on**. If the browser can't keep
+   the screen on, set the tablet's screen timeout to "never" instead.
 
 ## Auth model
 

@@ -15,7 +15,8 @@ import { useRecipeNotes, addNote, deleteNote } from "../../src/data/recipeNotes"
 import { useShoppingList, shoppingList } from "../../src/data/shoppingList";
 import { useAuth } from "../../src/lib/auth";
 import { confirmDialog, alertDialog } from "../../src/lib/dialogs";
-import { colors, maxContentWidth, radius, spacing } from "../../src/lib/theme";
+import { colors, maxContentWidth, radius, spacing, wideMaxContentWidth } from "../../src/lib/theme";
+import { useLayout } from "../../src/lib/useLayout";
 import { scaleLine } from "../../src/lib/quantity";
 import { useKitchenLog, describeDay } from "../../src/data/kitchenLog";
 
@@ -42,6 +43,7 @@ function formatNoteDate(iso: string): string {
 export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { wide } = useLayout();
   const { recipe, loading } = useRecipe(id);
   const { isEditor, email } = useAuth();
   const { notes, loading: notesLoading, refresh: refreshNotes } =
@@ -115,250 +117,299 @@ export default function RecipeDetailScreen() {
     }
   };
 
+  const stackScreen = (
+  <Stack.Screen
+    options={{
+      title: recipe.title || "Recipe",
+      // Explicit back control so it also shows on web and after saving
+      // a new recipe (returns to the previous screen, or home).
+      headerLeft: () => (
+        <Pressable
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
+          hitSlop={12}
+          style={styles.backBtn}
+        >
+          <Text style={styles.backText}>‹ Back</Text>
+        </Pressable>
+      ),
+      headerRight: isEditor
+        ? () => (
+            <Pressable
+              onPress={() => router.push(`/edit/${recipe.id}`)}
+              hitSlop={12}
+            >
+              <Text style={styles.headerAction}>Edit</Text>
+            </Pressable>
+          )
+        : undefined,
+    }}
+  />
+  );
+
+  const heroBlock = recipe.photoUrl ? (
+    <Image source={{ uri: recipe.photoUrl }} style={[styles.hero, wide && styles.heroWide]} />
+  ) : (
+    <View style={[styles.hero, wide && styles.heroWide, styles.heroPlaceholder]}>
+      <Text style={styles.muted}>No photo</Text>
+    </View>
+  );
+
+  const headerBlock = (
+  <View style={styles.section}>
+    {recipe.category ? (
+      <Text style={styles.category}>{recipe.category}</Text>
+    ) : null}
+    <View style={styles.titleRow}>
+      <Text style={[styles.title, styles.titleFlex]}>{recipe.title}</Text>
+      <Pressable
+        onPress={() => kitchen.toggleFavorite(recipe.id)}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityState={{ selected: favorite }}
+        accessibilityLabel={favorite ? "Remove from favorites" : "Add to favorites"}
+      >
+        <Text style={[styles.star, favorite && styles.starOn]}>
+          {favorite ? "★" : "☆"}
+        </Text>
+      </Pressable>
+    </View>
+    {cookedDays.length > 0 ? (
+      <Text style={styles.cookedLine}>
+        Cooked {cookedDays.length} time{cookedDays.length === 1 ? "" : "s"} · last{" "}
+        {describeDay(cookedDays[cookedDays.length - 1])}
+      </Text>
+    ) : null}
+    {recipe.description ? (
+      <Text style={styles.description}>{recipe.description}</Text>
+    ) : null}
+    {recipe.tags.length > 0 && (
+      <View style={styles.tagRow}>
+        {recipe.tags.map((tag) => (
+          <View key={tag} style={styles.tag}>
+            <Text style={styles.tagText}>{tag}</Text>
+          </View>
+        ))}
+      </View>
+    )}
+  </View>
+  );
+
+  const actionsBlock = (
+  <View style={styles.section}>
+    <Pressable
+      style={[styles.shopBtn, inShoppingList && styles.shopBtnActive]}
+      onPress={() => shoppingList.toggleRecipe(recipe.id)}
+    >
+      <Text
+        style={[styles.shopText, inShoppingList && styles.shopTextActive]}
+      >
+        {inShoppingList
+          ? "✓ In shopping list — tap to remove"
+          : "＋ Add to shopping list"}
+      </Text>
+    </Pressable>
+    <Pressable
+      style={[styles.shopBtn, cookedToday && styles.shopBtnActive]}
+      onPress={() =>
+        cookedToday ? kitchen.unlogToday(recipe.id) : kitchen.logCooked(recipe.id)
+      }
+      accessibilityRole="button"
+    >
+      <Text style={[styles.shopText, cookedToday && styles.shopTextActive]}>
+        {cookedToday ? "✓ Made today — tap to undo" : "🍳 I made this today"}
+      </Text>
+    </Pressable>
+  </View>
+  );
+
+  const ingredientsBlock = (
+  <View style={styles.section}>
+    <View style={styles.ingredientsHeader}>
+      <Text style={[styles.heading, styles.headingInline]}>Ingredients</Text>
+      {recipe.ingredients.length > 0 ? (
+        <View style={styles.scaler} accessibilityRole="radiogroup">
+          {SCALES.map((s) => (
+            <Pressable
+              key={s}
+              onPress={() => setScale(s)}
+              style={[styles.scaleBtn, scale === s && styles.scaleBtnOn]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: scale === s }}
+              accessibilityLabel={`Scale ingredients ${scaleLabel(s)}`}
+              hitSlop={4}
+            >
+              <Text style={[styles.scaleText, scale === s && styles.scaleTextOn]}>
+                {scaleLabel(s)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+    {scale !== 1 ? (
+      <Text style={styles.scaleNote}>
+        Amounts shown at {scaleLabel(scale)}. Steps and the shopping list use the
+        original amounts.
+      </Text>
+    ) : null}
+    {recipe.ingredients.length === 0 ? (
+      <Text style={styles.muted}>No ingredients yet.</Text>
+    ) : (
+      recipe.ingredients.map((item, i) => {
+        const shown = scaleLine(item, scale);
+        return (
+          <View key={i} style={styles.listItem}>
+            <Text style={styles.bullet}>•</Text>
+            <Text style={[styles.listText, wide && styles.listTextWide, shown !== item && styles.scaledText]}>
+              {shown}
+            </Text>
+          </View>
+        );
+      })
+    )}
+  </View>
+  );
+
+  const stepsBlock = (
+  <View style={styles.section}>
+    <Text style={styles.heading}>Steps</Text>
+    {recipe.steps.length > 0 ? (
+      <Pressable
+        style={styles.cookBtn}
+        onPress={() =>
+          router.push({
+            pathname: "/cook/[id]",
+            params: { id: recipe.id, scale: String(scale) },
+          })
+        }
+        accessibilityRole="button"
+      >
+        <Text style={styles.cookBtnText}>
+          ▶ Start cooking{scale !== 1 ? ` (${scaleLabel(scale)})` : ""}
+        </Text>
+      </Pressable>
+    ) : null}
+    {recipe.steps.length === 0 ? (
+      <Text style={styles.muted}>No steps yet.</Text>
+    ) : (
+      recipe.steps.map((step, i) => (
+        <View key={i} style={styles.listItem}>
+          <Text style={[styles.stepNumber, wide && styles.stepNumberWide]}>{i + 1}</Text>
+          <Text style={[styles.listText, wide && styles.listTextWide]}>{step}</Text>
+        </View>
+      ))
+    )}
+  </View>
+  );
+
+  const notesBlock = (
+  <View style={styles.section}>
+    <Text style={styles.heading}>Cooking notes</Text>
+
+    {isEditor && (
+      <View style={styles.noteComposer}>
+        <TextInput
+          style={styles.noteInput}
+          placeholder="Add a note (e.g. “used 1.5 tbsp soy sauce, less salty”)"
+          placeholderTextColor={colors.textMuted}
+          value={noteText}
+          onChangeText={setNoteText}
+          multiline
+          editable={!savingNote}
+        />
+        <Pressable
+          style={[
+            styles.addNoteBtn,
+            (!noteText.trim() || savingNote) && styles.addNoteBtnDisabled,
+          ]}
+          onPress={onAddNote}
+          disabled={!noteText.trim() || savingNote}
+        >
+          {savingNote ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Text style={styles.addNoteText}>Add note</Text>
+          )}
+        </Pressable>
+      </View>
+    )}
+
+    {notesLoading && notes.length === 0 ? (
+      <ActivityIndicator color={colors.primary} />
+    ) : notes.length === 0 ? (
+      <Text style={styles.muted}>No notes yet.</Text>
+    ) : (
+      notes.map((note) => (
+        <View key={note.id} style={styles.noteCard}>
+          <Text style={styles.noteText}>{note.text}</Text>
+          <View style={styles.noteFooter}>
+            <Text style={styles.noteMeta}>
+              {note.author} · {formatNoteDate(note.createdAt)}
+            </Text>
+            {isEditor && (
+              <Pressable
+                onPress={() => onDeleteNote(note.id)}
+                hitSlop={8}
+              >
+                <Text style={styles.noteRemove}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      ))
+    )}
+  </View>
+  );
+
+  const deleteBlock = isEditor ? (
+    <Pressable style={styles.deleteBtn} onPress={confirmDelete}>
+      <Text style={styles.deleteText}>Delete recipe</Text>
+    </Pressable>
+  ) : null;
+
+  if (wide) {
+    // Landscape tablet / laptop: ingredients on the left, steps on the right,
+    // each scrolling on its own so the ingredient list stays in view while
+    // you work down the steps.
+    return (
+      <View style={styles.wideRow}>
+        {stackScreen}
+        <ScrollView
+          style={styles.wideLeft}
+          contentContainerStyle={styles.wideColumnContent}
+        >
+          {heroBlock}
+          {headerBlock}
+          {actionsBlock}
+          {ingredientsBlock}
+        </ScrollView>
+        <ScrollView
+          style={styles.wideRight}
+          contentContainerStyle={styles.wideColumnContent}
+        >
+          {stepsBlock}
+          {notesBlock}
+          {deleteBlock}
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
     >
-      <Stack.Screen
-        options={{
-          title: recipe.title || "Recipe",
-          // Explicit back control so it also shows on web and after saving
-          // a new recipe (returns to the previous screen, or home).
-          headerLeft: () => (
-            <Pressable
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace("/")
-              }
-              hitSlop={12}
-              style={styles.backBtn}
-            >
-              <Text style={styles.backText}>‹ Back</Text>
-            </Pressable>
-          ),
-          headerRight: isEditor
-            ? () => (
-                <Pressable
-                  onPress={() => router.push(`/edit/${recipe.id}`)}
-                  hitSlop={12}
-                >
-                  <Text style={styles.headerAction}>Edit</Text>
-                </Pressable>
-              )
-            : undefined,
-        }}
-      />
-
-      {recipe.photoUrl ? (
-        <Image source={{ uri: recipe.photoUrl }} style={styles.hero} />
-      ) : (
-        <View style={[styles.hero, styles.heroPlaceholder]}>
-          <Text style={styles.muted}>No photo</Text>
-        </View>
-      )}
-
-      <View style={styles.section}>
-        {recipe.category ? (
-          <Text style={styles.category}>{recipe.category}</Text>
-        ) : null}
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, styles.titleFlex]}>{recipe.title}</Text>
-          <Pressable
-            onPress={() => kitchen.toggleFavorite(recipe.id)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityState={{ selected: favorite }}
-            accessibilityLabel={favorite ? "Remove from favorites" : "Add to favorites"}
-          >
-            <Text style={[styles.star, favorite && styles.starOn]}>
-              {favorite ? "★" : "☆"}
-            </Text>
-          </Pressable>
-        </View>
-        {cookedDays.length > 0 ? (
-          <Text style={styles.cookedLine}>
-            Cooked {cookedDays.length} time{cookedDays.length === 1 ? "" : "s"} · last{" "}
-            {describeDay(cookedDays[cookedDays.length - 1])}
-          </Text>
-        ) : null}
-        {recipe.description ? (
-          <Text style={styles.description}>{recipe.description}</Text>
-        ) : null}
-        {recipe.tags.length > 0 && (
-          <View style={styles.tagRow}>
-            {recipe.tags.map((tag) => (
-              <View key={tag} style={styles.tag}>
-                <Text style={styles.tagText}>{tag}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Pressable
-          style={[styles.shopBtn, inShoppingList && styles.shopBtnActive]}
-          onPress={() => shoppingList.toggleRecipe(recipe.id)}
-        >
-          <Text
-            style={[styles.shopText, inShoppingList && styles.shopTextActive]}
-          >
-            {inShoppingList
-              ? "✓ In shopping list — tap to remove"
-              : "＋ Add to shopping list"}
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.shopBtn, cookedToday && styles.shopBtnActive]}
-          onPress={() =>
-            cookedToday ? kitchen.unlogToday(recipe.id) : kitchen.logCooked(recipe.id)
-          }
-          accessibilityRole="button"
-        >
-          <Text style={[styles.shopText, cookedToday && styles.shopTextActive]}>
-            {cookedToday ? "✓ Made today — tap to undo" : "🍳 I made this today"}
-          </Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.section}>
-        <View style={styles.ingredientsHeader}>
-          <Text style={[styles.heading, styles.headingInline]}>Ingredients</Text>
-          {recipe.ingredients.length > 0 ? (
-            <View style={styles.scaler} accessibilityRole="radiogroup">
-              {SCALES.map((s) => (
-                <Pressable
-                  key={s}
-                  onPress={() => setScale(s)}
-                  style={[styles.scaleBtn, scale === s && styles.scaleBtnOn]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: scale === s }}
-                  accessibilityLabel={`Scale ingredients ${scaleLabel(s)}`}
-                  hitSlop={4}
-                >
-                  <Text style={[styles.scaleText, scale === s && styles.scaleTextOn]}>
-                    {scaleLabel(s)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-        </View>
-        {scale !== 1 ? (
-          <Text style={styles.scaleNote}>
-            Amounts shown at {scaleLabel(scale)}. Steps and the shopping list use the
-            original amounts.
-          </Text>
-        ) : null}
-        {recipe.ingredients.length === 0 ? (
-          <Text style={styles.muted}>No ingredients yet.</Text>
-        ) : (
-          recipe.ingredients.map((item, i) => {
-            const shown = scaleLine(item, scale);
-            return (
-              <View key={i} style={styles.listItem}>
-                <Text style={styles.bullet}>•</Text>
-                <Text style={[styles.listText, shown !== item && styles.scaledText]}>
-                  {shown}
-                </Text>
-              </View>
-            );
-          })
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.heading}>Steps</Text>
-        {recipe.steps.length > 0 ? (
-          <Pressable
-            style={styles.cookBtn}
-            onPress={() =>
-              router.push({
-                pathname: "/cook/[id]",
-                params: { id: recipe.id, scale: String(scale) },
-              })
-            }
-            accessibilityRole="button"
-          >
-            <Text style={styles.cookBtnText}>
-              ▶ Start cooking{scale !== 1 ? ` (${scaleLabel(scale)})` : ""}
-            </Text>
-          </Pressable>
-        ) : null}
-        {recipe.steps.length === 0 ? (
-          <Text style={styles.muted}>No steps yet.</Text>
-        ) : (
-          recipe.steps.map((step, i) => (
-            <View key={i} style={styles.listItem}>
-              <Text style={styles.stepNumber}>{i + 1}</Text>
-              <Text style={styles.listText}>{step}</Text>
-            </View>
-          ))
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.heading}>Cooking notes</Text>
-
-        {isEditor && (
-          <View style={styles.noteComposer}>
-            <TextInput
-              style={styles.noteInput}
-              placeholder="Add a note (e.g. “used 1.5 tbsp soy sauce, less salty”)"
-              placeholderTextColor={colors.textMuted}
-              value={noteText}
-              onChangeText={setNoteText}
-              multiline
-              editable={!savingNote}
-            />
-            <Pressable
-              style={[
-                styles.addNoteBtn,
-                (!noteText.trim() || savingNote) && styles.addNoteBtnDisabled,
-              ]}
-              onPress={onAddNote}
-              disabled={!noteText.trim() || savingNote}
-            >
-              {savingNote ? (
-                <ActivityIndicator color="#fff" size="small" />
-              ) : (
-                <Text style={styles.addNoteText}>Add note</Text>
-              )}
-            </Pressable>
-          </View>
-        )}
-
-        {notesLoading && notes.length === 0 ? (
-          <ActivityIndicator color={colors.primary} />
-        ) : notes.length === 0 ? (
-          <Text style={styles.muted}>No notes yet.</Text>
-        ) : (
-          notes.map((note) => (
-            <View key={note.id} style={styles.noteCard}>
-              <Text style={styles.noteText}>{note.text}</Text>
-              <View style={styles.noteFooter}>
-                <Text style={styles.noteMeta}>
-                  {note.author} · {formatNoteDate(note.createdAt)}
-                </Text>
-                {isEditor && (
-                  <Pressable
-                    onPress={() => onDeleteNote(note.id)}
-                    hitSlop={8}
-                  >
-                    <Text style={styles.noteRemove}>Remove</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          ))
-        )}
-      </View>
-
-      {isEditor && (
-        <Pressable style={styles.deleteBtn} onPress={confirmDelete}>
-          <Text style={styles.deleteText}>Delete recipe</Text>
-        </Pressable>
-      )}
+      {stackScreen}
+      {heroBlock}
+      {headerBlock}
+      {actionsBlock}
+      {ingredientsBlock}
+      {stepsBlock}
+      {notesBlock}
+      {deleteBlock}
     </ScrollView>
   );
 }
@@ -376,6 +427,26 @@ const styles = StyleSheet.create({
   backText: { color: colors.primary, fontSize: 16, fontWeight: "600" },
   headerAction: { color: colors.primary, fontSize: 16, fontWeight: "600" },
   hero: { width: "100%", height: 240, backgroundColor: colors.primarySoft },
+  heroWide: {
+    width: undefined,
+    alignSelf: "stretch",
+    marginHorizontal: spacing.lg,
+    height: 200,
+    borderRadius: radius.md,
+  },
+  wideRow: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.bg,
+    width: "100%",
+    maxWidth: wideMaxContentWidth,
+    alignSelf: "center",
+    gap: spacing.lg,
+    paddingHorizontal: spacing.lg,
+  },
+  wideLeft: { flex: 2, minWidth: 0 },
+  wideRight: { flex: 3, minWidth: 0 },
+  wideColumnContent: { paddingTop: spacing.lg, paddingBottom: spacing.xl * 2 },
   heroPlaceholder: { alignItems: "center", justifyContent: "center" },
   section: {
     paddingHorizontal: spacing.lg,
@@ -420,6 +491,9 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   listText: { flex: 1, fontSize: 15, color: colors.text, lineHeight: 22 },
+  // Larger text in the wide layout, readable from across the counter.
+  listTextWide: { fontSize: 18, lineHeight: 27 },
+  stepNumberWide: { width: 26, height: 26, borderRadius: 13, lineHeight: 26, fontSize: 14 },
   scaledText: { fontWeight: "600" },
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md },
   titleFlex: { flex: 1 },

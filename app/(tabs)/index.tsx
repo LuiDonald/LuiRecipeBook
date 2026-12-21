@@ -4,10 +4,12 @@ import {
   Image,
   Modal,
   Pressable,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
   View,
+  ViewStyle,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,10 +22,24 @@ import { confirmDialog, alertDialog } from "../../src/lib/dialogs";
 import { colors, maxContentWidth, radius, spacing } from "../../src/lib/theme";
 import { Recipe } from "../../src/types/recipe";
 import { useKitchenLog, describeDay } from "../../src/data/kitchenLog";
+import { useLayout } from "../../src/lib/useLayout";
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Landscape tablet / laptop: folders and search results in a grid, and
+  // favorites beside recently cooked, using the extra width.
+  const { wide, width, maxWidth } = useLayout();
+  const columns = wide ? 3 : 1;
+  const gridGap = spacing.sm;
+  const cellWidth =
+    columns > 1
+      ? Math.floor(
+          (Math.min(width, maxWidth) - spacing.lg * 2 - gridGap * (columns - 1)) / columns
+        )
+      : undefined;
+  const cellStyle = cellWidth ? { width: cellWidth } : undefined;
+  const widthStyle = { maxWidth };
   const { recipes } = useRecipes();
   const { folders: activeFolders, managedNames } = useFolders();
   const { isEditor } = useAuth();
@@ -123,7 +139,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      <View style={styles.searchWrap}>
+      <View style={[styles.searchWrap, widthStyle]}>
         <TextInput
           style={styles.search}
           placeholder="Search all recipes…"
@@ -136,12 +152,16 @@ export default function HomeScreen() {
 
       {searching ? (
         <FlatList
+          key={`search-${columns}`}
           data={searchResults}
           keyExtractor={(item) => item.id}
-          style={styles.centeredList}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined}
+          style={[styles.centeredList, widthStyle]}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => (
             <RecipeRow
+              style={cellStyle}
               recipe={item}
               onPress={() => router.push(`/recipe/${item.id}`)}
             />
@@ -152,42 +172,47 @@ export default function HomeScreen() {
         />
       ) : (
         <FlatList
+          key={`folders-${columns}`}
           data={folders}
           keyExtractor={(item) => item.name}
-          style={styles.centeredList}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined}
+          style={[styles.centeredList, widthStyle]}
           contentContainerStyle={styles.list}
           ListHeaderComponent={
             <>
-              {favoriteRecipes.length > 0 ? (
-                <View style={styles.personalSection}>
-                  <Text style={styles.sectionTitle}>★ Favorites</Text>
-                  {favoriteRecipes.map((r) => (
-                    <RecipeRow
-                      key={r.id}
-                      recipe={r}
-                      subtitle={
-                        kitchen.lastCooked(r.id)
-                          ? `${r.category || "Uncategorized"} · cooked ${describeDay(kitchen.lastCooked(r.id)!)}`
-                          : undefined
-                      }
-                      onPress={() => router.push(`/recipe/${r.id}`)}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              {recentRecipes.length > 0 ? (
-                <View style={styles.personalSection}>
-                  <Text style={styles.sectionTitle}>Recently cooked</Text>
-                  {recentRecipes.map((r) => (
-                    <RecipeRow
-                      key={r.id}
-                      recipe={r}
-                      subtitle={`Cooked ${describeDay(kitchen.lastCooked(r.id)!)} · ${kitchen.cookedDays(r.id).length}×`}
-                      onPress={() => router.push(`/recipe/${r.id}`)}
-                    />
-                  ))}
-                </View>
-              ) : null}
+              <View style={wide ? styles.personalRow : undefined}>
+                {favoriteRecipes.length > 0 ? (
+                  <View style={[styles.personalSection, wide && styles.personalColumn]}>
+                    <Text style={styles.sectionTitle}>★ Favorites</Text>
+                    {favoriteRecipes.map((r) => (
+                      <RecipeRow
+                        key={r.id}
+                        recipe={r}
+                        subtitle={
+                          kitchen.lastCooked(r.id)
+                            ? `${r.category || "Uncategorized"} · cooked ${describeDay(kitchen.lastCooked(r.id)!)}`
+                            : undefined
+                        }
+                        onPress={() => router.push(`/recipe/${r.id}`)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+                {recentRecipes.length > 0 ? (
+                  <View style={[styles.personalSection, wide && styles.personalColumn]}>
+                    <Text style={styles.sectionTitle}>Recently cooked</Text>
+                    {recentRecipes.map((r) => (
+                      <RecipeRow
+                        key={r.id}
+                        recipe={r}
+                        subtitle={`Cooked ${describeDay(kitchen.lastCooked(r.id)!)} · ${kitchen.cookedDays(r.id).length}×`}
+                        onPress={() => router.push(`/recipe/${r.id}`)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </View>
               {showPersonal ? <Text style={styles.sectionTitle}>Folders</Text> : null}
               {isEditor ? (
                 <View style={styles.folderTools}>
@@ -211,6 +236,7 @@ export default function HomeScreen() {
           }
           renderItem={({ item }) => (
             <FolderRow
+              style={cellStyle}
               icon={item.icon}
               name={item.name}
               count={counts[item.name] ?? 0}
@@ -299,7 +325,9 @@ function FolderRow({
   editing,
   onPress,
   onDelete,
+  style,
 }: {
+  style?: StyleProp<ViewStyle>;
   icon: string;
   name: string;
   count: number;
@@ -309,7 +337,7 @@ function FolderRow({
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={({ pressed }) => [styles.row, style, pressed && styles.rowPressed]}
       onPress={onPress}
     >
       <View style={styles.iconTile}>
@@ -336,7 +364,9 @@ function RecipeRow({
   recipe,
   subtitle,
   onPress,
+  style,
 }: {
+  style?: StyleProp<ViewStyle>;
   recipe: Recipe;
   /** Overrides the default category subtitle. */
   subtitle?: string;
@@ -344,7 +374,7 @@ function RecipeRow({
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={({ pressed }) => [styles.row, style, pressed && styles.rowPressed]}
       onPress={onPress}
     >
       {recipe.photoUrl ? (
@@ -429,6 +459,8 @@ const styles = StyleSheet.create({
   rowSubtitle: { fontSize: 13, color: colors.textMuted },
   chevron: { fontSize: 22, color: colors.textMuted },
   personalSection: { marginBottom: spacing.md },
+  personalRow: { flexDirection: "row", gap: spacing.lg },
+  personalColumn: { flex: 1, minWidth: 0 },
   sectionTitle: {
     fontSize: 13,
     fontWeight: "700",
