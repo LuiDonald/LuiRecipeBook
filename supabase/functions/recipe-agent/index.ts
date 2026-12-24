@@ -23,7 +23,14 @@
 //   GET   /recipes/:id                                 full detail + notes
 //   PATCH /recipes/:id                                 update recipe fields
 //   POST  /recipes/:id/notes                           append a cooking note
+//   POST  /recipes/:id/photo                           copy a cover image into Storage
 //   POST  /recipes                                     create a recipe
+//
+// Cover photos: Instagram's own image links expire, so don't put them in
+// `photoUrl`. Send them as `imageUrl` instead and the image itself is copied
+// into the `recipe-photos` bucket:
+//   POST /recipes            { "title": ..., "imageUrl": "https://...cdninstagram.com/..." }
+//   POST /recipes/:id/photo  { "imageUrl": "https://...", "replace": false }
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -143,6 +150,98 @@ async function fetchNotes(recipeId: string) {
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data ?? [];
+}
+
+// ---- cover photos ----
+
+const PHOTO_BUCKET = "recipe-photos"; // same bucket the app uploads to
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const PHOTO_TIMEOUT_MS = 15_000;
+// Only Instagram's image servers, so this can't be used to fetch arbitrary URLs.
+const PHOTO_HOSTS = ["cdninstagram.com", "fbcdn.net"];
+
+function parseImageUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new BadRequest('"imageUrl" is not a valid URL');
+  }
+  const allowed = PHOTO_HOSTS.some(
+    (h) => url.hostname === h || url.hostname.endsWith(`.${h}`)
+  );
+  if (url.protocol !== "https:" || url.port || !allowed) {
+    throw new BadRequest(
+      `"imageUrl" must be a direct https image link from Instagram (${PHOTO_HOSTS.join(" or ")}), not a link to the post`
+    );
+  }
+  return url;
+}
+
+/** Identify the image from its first bytes rather than trusting the headers. */
+function imageType(b: Uint8Array): { ext: string; contentType: string } | null {
+  const ascii = (from: number, to: number) =>
+    String.fromCharCode(...b.subarray(from, to));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    return { ext: "jpg", contentType: "image/jpeg" };
+  }
+  if (b[0] === 0x89 && ascii(1, 4) === "PNG") {
+    return { ext: "png", contentType: "image/png" };
+  }
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") {
+    return { ext: "webp", contentType: "image/webp" };
+  }
+  return null;
+}
+
+/** Download an image, giving up as soon as it goes over the size limit. */
+async function downloadImage(url: URL): Promise<Uint8Array> {
+  const tooBig = () =>
+    new BadRequest(`Image is larger than ${MAX_PHOTO_BYTES / 1024 / 1024} MB`);
+  try {
+    const res = await fetch(url, {
+      redirect: "manual", // a redirect could lead away from the allowed hosts
+      signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+    });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      throw new BadRequest(
+        `Instagram returned ${res.status} for "imageUrl" — the link may have expired; get a fresh one and retry`
+      );
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.byteLength;
+      if (size > MAX_PHOTO_BYTES) throw tooBig();
+      chunks.push(chunk);
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return bytes;
+  } catch (e) {
+    if (e instanceof BadRequest) throw e;
+    console.error("cover download failed:", e);
+    throw new BadRequest('Could not download "imageUrl" (network error or timeout)');
+  }
+}
+
+/** Copy a remote image into the photo bucket and return its permanent URL. */
+async function storePhoto(imageUrl: string): Promise<string> {
+  const bytes = await downloadImage(parseImageUrl(imageUrl));
+  const type = imageType(bytes);
+  if (!type) throw new BadRequest('"imageUrl" is not a JPEG, PNG or WebP image');
+
+  const path = `${Date.now()}-${crypto.randomUUID()}.${type.ext}`;
+  const { error } = await db.storage
+    .from(PHOTO_BUCKET)
+    .upload(path, bytes, { contentType: type.contentType, upsert: false });
+  if (error) throw new Error(`Photo upload failed: ${error.message}`);
+  return db.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
 // ---- endpoint handlers ----
@@ -276,10 +375,52 @@ async function addNote(id: string, req: Request): Promise<Response> {
   return json(notePublic(data), 201);
 }
 
+async function setPhoto(id: string, req: Request): Promise<Response> {
+  if (!UUID_RE.test(id)) throw new BadRequest("Invalid recipe id");
+  const body = await readJson(req);
+  const imageUrl = optString(body.imageUrl, "imageUrl");
+  if (!imageUrl || !imageUrl.trim()) throw new BadRequest('"imageUrl" is required');
+
+  const { data: recipe, error: findErr } = await db
+    .from("recipes")
+    .select("photo_url")
+    .eq("id", id)
+    .maybeSingle();
+  if (findErr) throw findErr;
+  if (!recipe) return json({ error: "Recipe not found" }, 404);
+  if (recipe.photo_url && body.replace !== true) {
+    return json(
+      {
+        error: 'Recipe already has a photo — send "replace": true to change it',
+        photoUrl: recipe.photo_url,
+      },
+      409
+    );
+  }
+
+  // Leave updated_at alone: the app sorts by it, and adding a cover shouldn't
+  // move an old recipe to the top of the list.
+  const { data, error } = await db
+    .from("recipes")
+    .update({ photo_url: await storePhoto(imageUrl) })
+    .eq("id", id)
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return json({ error: "Recipe not found" }, 404);
+
+  // A replaced photo stays in the bucket, so a mistaken replace can be undone.
+  return json({
+    ...recipeDetail(data, await fetchNotes(id)),
+    previousPhotoUrl: recipe.photo_url || null,
+  });
+}
+
 async function createRecipe(req: Request): Promise<Response> {
   const body = await readJson(req);
   const title = optString(body.title, "title");
   if (!title || !title.trim()) throw new BadRequest('"title" is required');
+  const imageUrl = optString(body.imageUrl, "imageUrl");
 
   const row = {
     title: title.trim(),
@@ -291,10 +432,20 @@ async function createRecipe(req: Request): Promise<Response> {
     tags: optStringArray(body.tags, "tags") ?? [],
   };
 
+  // A bad cover shouldn't cost us the recipe: save it anyway and report why.
+  let photoError: string | undefined;
+  if (imageUrl?.trim()) {
+    try {
+      row.photo_url = await storePhoto(imageUrl);
+    } catch (e) {
+      photoError = e instanceof Error ? e.message : "Could not save the photo";
+    }
+  }
+
   const { data, error } = await db.from("recipes").insert(row).select("*").single();
   if (error) throw error;
   // Created recipes are published immediately (no review queue).
-  return json(recipeDetail(data, []), 201);
+  return json({ ...recipeDetail(data, []), ...(photoError && { photoError }) }, 201);
 }
 
 async function softDeleteRecipe(id: string, req: Request): Promise<Response> {
@@ -434,11 +585,15 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Method not allowed" }, 405);
     }
 
-    // /recipes/:id/notes  and  /recipes/:id/restore
+    // /recipes/:id/notes, /recipes/:id/photo  and  /recipes/:id/restore
     if (seg.length === 3) {
       const id = seg[1];
       if (seg[2] === "notes") {
         if (req.method === "POST") return await addNote(id, req);
+        return json({ error: "Method not allowed" }, 405);
+      }
+      if (seg[2] === "photo") {
+        if (req.method === "POST") return await setPhoto(id, req);
         return json({ error: "Method not allowed" }, 405);
       }
       if (seg[2] === "restore") {
